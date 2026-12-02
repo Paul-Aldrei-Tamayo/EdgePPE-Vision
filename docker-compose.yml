@@ -1,0 +1,20 @@
+services:
+  edgeppe-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: edgeppe-vision-api
+    ports:
+      - "8000:8000"
+    environment:
+      - EDGEPPE_HOST=0.0.0.0
+      - EDGEPPE_PORT=8000
+      - EDGEPPE_MODEL=int8
+      - EDGEPPE_THREADS=2
+    volumes:
+      - ./models:/app/models:ro
+      - ./logs:/app/logs
+    # Enforce CPE180P <= 512 MB memory SLA
+    mem_limit: 512m
+    cpus: "2.0"
+    restart: unless-stopped

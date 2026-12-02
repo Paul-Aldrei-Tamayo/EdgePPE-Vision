@@ -1,145 +1,84 @@
-# Ubuntu 22.04 LTS Server VM Setup Guide (Oracle VirtualBox)
+# Headless Ubuntu Server VM Setup Guide (Oracle VM VirtualBox + Docker + UFW)
 
-This guide walks through configuring the **Ubuntu 22.04 LTS Server Virtual Machine** on Oracle VirtualBox to host the **EdgePPE-Vision** FastAPI and ONNX Runtime inference microservice.
-
----
-
-## 1. Virtual Machine Specifications
-
-As specified in Proposal Section 7 & Table (Page 10):
-- **Base OS**: Ubuntu 22.04 LTS (Server or Desktop)
-- **vCPU Cores**: 2 vCPU cores (minimum)
-- **RAM**: 4 GB (minimum 2 GB allocated)
-- **Disk Storage**: 25 GB VDI (Dynamically allocated)
-- **Virtualization Software**: Oracle VM VirtualBox 7.x
+This guide configures the **dedicated headless Ubuntu Server Linux VM** in Oracle VM VirtualBox to host the containerized **EdgePPE-Vision** FastAPI + ONNX Runtime inference service, communicating with a client running on **Windows 11 or Ubuntu WSL2**.
 
 ---
 
-## 2. Critical Network Configuration: Bridged Adapter
+## 1. VirtualBox VM Compute & Storage Sizing
 
-To ensure the Raspberry Pi client can directly reach the FastAPI server over your local Wi-Fi or Ethernet network without complex NAT routing:
+* **OS**: Ubuntu Server 22.04 LTS / 24.04 LTS (Headless, no GUI)
+* **vCPU Cores**: 2 vCPUs
+* **RAM**: 2 GB – 4 GB (Container memory capped at `512 MB`)
+* **Storage**: **20 GB VDI** (Dynamically allocated)
+* **Network Adapter**:
+  * **Adapter 1**: `Host-Only Adapter` (`VirtualBox Host-Only Ethernet Adapter`, e.g., `192.168.56.x`) **OR** `Bridged Adapter`
+  * *(Optional Adapter 2)*: `NAT` for outbound `apt` / Docker Hub / Git access if using Host-Only on Adapter 1
 
-1. Open **Oracle VirtualBox Manager**.
-2. Select your Ubuntu Server VM and click **Settings**.
-3. Navigate to **Network** -> **Adapter 1**.
-4. Change **Attached to** from `NAT` to **`Bridged Adapter`**.
-5. In **Name**, select your host PC's active physical network adapter (e.g. Wi-Fi adapter or Realtek PCIe Ethernet).
-6. Under **Advanced**, ensure:
-   - **Promiscuous Mode**: `Allow All` (or `Allow VMs`)
-   - **Cable Connected**: `Checked [x]`
-7. Click **OK** and start the VM.
-
-> **Why Bridged Adapter?**
-> In Bridged mode, your router assigns your Ubuntu VM its own unique IP address (e.g., `192.168.1.150`) on the exact same subnet as your Raspberry Pi, allowing direct, ultra-low-latency HTTP communication.
+Launch the VM in **Headless Start** mode from VirtualBox Manager or CLI:
+```powershell
+VBoxManage startvm "CPE180P-EdgePPE-VM" --type headless
+```
 
 ---
 
-## 3. Ubuntu Environment Setup
+## 2. SSH Key Authentication & UFW Firewall Hardening
 
-1. Log into your Ubuntu VM terminal.
-2. Update packages:
+1. **Enforce SSH Key-Based Login** (`/etc/ssh/sshd_config`):
    ```bash
-   sudo apt update && sudo apt upgrade -y
+   sudo sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+   sudo sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+   sudo systemctl restart ssh
    ```
-3. Install Python 3.10+, pip, and OpenCV system dependencies:
+
+2. **Configure UFW Firewall** (or run `bash scripts/setup_vm_ufw.sh`):
    ```bash
-   sudo apt install -y python3-pip python3-venv git curl libgl1 libglib2.0-0
+   sudo ufw default deny incoming
+   sudo ufw default allow outgoing
+   sudo ufw allow 22/tcp comment "SSH access"
+   sudo ufw allow from 192.168.56.0/24 to any port 8000 proto tcp comment "FastAPI Inference API (Host-Only subnet)"
+   sudo ufw enable
+   sudo ufw status verbose
    ```
 
 ---
 
-## 4. Deploying EdgePPE-Vision Server
+## 3. Docker & Docker Compose Installation inside the Headless VM
 
-1. Transfer or clone the repository to the Ubuntu VM:
-   ```bash
-   git clone <repo-url> ~/EdgePPE-Vision
-   cd ~/EdgePPE-Vision/backend_server
-   ```
-2. Create and activate a Python virtual environment:
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-3. Install required Python packages:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Verify models are present in `../models/`:
-   ```bash
-   ls -lh ../models/
-   ```
-   *(Ensure `yolov8n_ppe_int8.onnx` and `labels.json` exist).*
-
----
-
-## 5. Launching the Inference Server
-
-### Interactive Launch:
 ```bash
-python3 run_server.py --host 0.0.0.0 --port 8000 --model int8
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
+sudo usermod -aG docker $USER
+newgrp docker
 ```
 
-You should see:
-```text
-=================================================================
-  EdgePPE-Vision: Quantized Edge AI PPE Compliance System
-  Listening on: http://0.0.0.0:8000
-  Interactive Swagger Docs: http://0.0.0.0:8000/docs
-  Live Demo Web Dashboard: http://0.0.0.0:8000/
-  Active Model: INT8 Quantized Graph
-=================================================================
-```
+---
 
-### Find Server IP Address:
-In a new terminal on Ubuntu VM:
+## 4. Deploying the Containerized Microservice
+
+1. Clone your repository and place your generated `.onnx` models in `models/` (since `*.onnx` is ignored by `.gitignore`):
+   ```bash
+   git clone https://github.com/Paul-Aldrei-Tamayo/EdgePPE-Vision.git ~/EdgePPE-Vision
+   cd ~/EdgePPE-Vision
+   ```
+2. Build and start the non-root container (`python:3.10-slim`, port `8000`, `512 MB` memory limit):
+   ```bash
+   docker compose up -d --build
+   ```
+3. Verify non-root execution, resource footprint, and health:
+   ```bash
+   docker exec edgeppe-vision-api id
+   docker stats --no-stream edgeppe-vision-api
+   curl http://localhost:8000/api/v1/health
+   ```
+
+---
+
+## 5. Testing from Windows 11 / Ubuntu WSL2 Client
+
+From your Windows 11 or Ubuntu WSL2 terminal:
 ```bash
-hostname -I
+python client/wsl_win_client.py --server http://<VM_HOST_ONLY_IP>:8000 --source samples/images/test.jpg
 ```
-Take note of this IP (e.g., `192.168.1.150`). This is the IP you will provide to the Raspberry Pi client!
-
----
-
-## 6. Testing the Server Locally
-
-Open a browser on your host machine or VM:
-- **Interactive Dashboard**: `http://<server-ip>:8000/`
-- **Swagger Documentation**: `http://<server-ip>:8000/docs`
-- **Health Check**: `http://<server-ip>:8000/api/v1/health`
-
----
-
-## 7. Permanent Background Service (Systemd)
-
-To ensure the FastAPI inference service runs 24/7 without needing an open terminal:
-
-1. Create a systemd service file:
-   ```bash
-   sudo nano /etc/systemd/system/edgeppe-server.service
-   ```
-2. Add the following:
-   ```ini
-   [Unit]
-   Description=EdgePPE-Vision FastAPI Inference Service
-   After=network.target
-
-   [Service]
-   Type=simple
-   User=ubuntu
-   WorkingDirectory=/home/ubuntu/EdgePPE-Vision/backend_server
-   ExecStart=/home/ubuntu/EdgePPE-Vision/backend_server/venv/bin/python3 run_server.py --host 0.0.0.0 --port 8000 --model int8
-   Restart=always
-   RestartSec=3
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-3. Enable and start:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable edgeppe-server.service
-   sudo systemctl start edgeppe-server.service
-   ```
-4. Verify service status:
-   ```bash
-   sudo systemctl status edgeppe-server.service
-   ```
+Check real-time latency SLA compliance and data drift telemetry:
+```bash
+curl http://<VM_HOST_ONLY_IP>:8000/api/v1/metrics
+```

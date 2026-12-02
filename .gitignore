@@ -8,14 +8,38 @@ env/
 venv/
 .venv/
 ENV/
+.pytest_cache/
 
-# Ultralytics & Runs
+# Environment & Secrets (Required by CPE180P)
+.env
+.env.*
+*.pem
+*.key
+*.ppk
+secrets/
+credentials*.json
+
+# Datasets & Training Outputs (Required by CPE180P)
+datasets/
+PPE_dataset/
 runs/
 *.pt
 
-# Snapshots and temporary uploads
+# ONNX Model Binaries (Required by CPE180P)
+*.onnx
+*.onnx.data
+
+# Runtime Telemetry, Logs & Snapshots
+logs/
+*.log
 snapshots/*.jpg
 backend_server/static/uploads/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
 
 # Legacy project ignores
 PPE_detection_YOLO/__pycache__/
