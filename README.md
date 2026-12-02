@@ -1,14 +1,14 @@
 # EdgePPE-Vision: A Quantized Edge AI System for Real-Time PPE Compliance Monitoring via FastAPI and ONNX Runtime
 
-**Course**: CPE179P — AI on the Edge with Huawei Ascend and Atlas  
+**Course**: CPE180P  
 **Group Number**: Group 1  
 **Group Members**:
 - Go, Jonah Timothy
 - Tamayo, Paul Aldrei
-- Evangelista, Matthew  
+- Gadi, Stephen 
 
 **Instructor**: Engr. Dionis A. Padilla  
-**Date Submitted**: September 24, 2026  
+**Date Submitted**: 12/2/2026 
 
 ---
 
